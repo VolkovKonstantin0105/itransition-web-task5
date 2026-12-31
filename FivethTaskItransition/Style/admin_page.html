@@ -102,30 +102,39 @@
                 bootstrap.Tooltip.getOrCreateInstance(el);
             });
         }
-
         async function loadUsers() {
-            const res = await fetch('/api/users')
-                .then(r => {
-                    console.log('HTTP:', r.status);
-                    return r.text();
-                })
-                .then(body => console.log('Ответ:', body))
-                .catch(error => console.error('Ошибка запроса:', error));
-            const users = await res.json();
-            document.getElementById('usersBody').innerHTML = users.map(u => `
-                  <tr>
-                      <td><input type="checkbox" name="ids" class="row-check" value="${u.id}"></td>
-                      <td>${u.name}</td>
-                      <td>${u.email}</td>
-                      <td>${timeAgo(u.lastActive)}</td>
-                      <td>${u.status}</td>
-                  </tr>
-              `).join('');
-            document.getElementById('selectAll').checked = false;
-            document.getElementById('selectAll').indeterminate = false;
-            updateToolbarState();
-        }
+            try {
+                const res = await fetch('/api/users', { cache: 'no-store' });
 
+                if (!res.ok) {
+                    throw new Error(`Ошибка загрузки пользователей: HTTP ${res.status}`);
+                }
+
+                const users = await res.json();
+
+                document.getElementById('usersBody').innerHTML = users.map(u => `
+                    <tr>
+                        <td>
+                            <input type="checkbox" name="ids" class="row-check" value="${u.id}">
+                        </td>
+                        <td>${u.name}</td>
+                        <td>${u.email}</td>
+                        <td>${timeAgo(u.lastActive)}</td>
+                        <td>${u.status}</td>
+                    </tr>
+                `).join('');
+
+                document.getElementById('selectAll').checked = false;
+                document.getElementById('selectAll').indeterminate = false;
+
+                updateToolbarState();
+
+            }
+            catch (error)
+            {
+                console.error('Ошибка загрузки пользователей:', error);
+            }
+        }
         document.getElementById('selectAll').addEventListener('change', (e) => {
             document.querySelectorAll('.row-check').forEach(cb => cb.checked = e.target.checked);
             updateToolbarState();

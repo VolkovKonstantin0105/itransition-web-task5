@@ -15,18 +15,6 @@ var rawConnection =
 
 var connection = NormalizeConnectionString(rawConnection);
 
-// 
-var csb = new NpgsqlConnectionStringBuilder(connection);
-
-Console.WriteLine("========== DATABASE DEBUG ==========");
-Console.WriteLine($"Host: {csb.Host}");
-Console.WriteLine($"Port: {csb.Port}");
-Console.WriteLine($"Database: {csb.Database}");
-Console.WriteLine($"Username: {csb.Username}");
-Console.WriteLine("====================================");
-
-// 
-
 builder.Services.AddDbContext<ApplicationContext>(options =>
     options.UseNpgsql(connection));
 
@@ -35,7 +23,6 @@ builder.Services.AddHostedService<EmailSenderWorker>();
 
 var app = builder.Build();
 
-// 
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
@@ -74,7 +61,10 @@ app.Use(async (context, next) =>
 {
     string path = context.Request.Path.Value?.ToLowerInvariant() ?? "/";
 
-    if (path == "/" || path == "/register" || path == "/verify-email" || path == "/forgot-password")
+    if (path == "/" ||
+        path == "/register" ||
+        path == "/verify-email" ||
+        path == "/forgot-password")
     {
         await next();
         return;
@@ -123,9 +113,9 @@ app.MapGet("/", async (HttpContext context) =>
     await LoadPage(context, loginPagePath, "", "");
 });
 
-app.MapPost("/", async (HttpContext context, ApplicationContext db, EmailVerificationQueue emailQueue) =>
+app.MapPost("/", async (HttpContext context, ApplicationContext db) =>
 {
-    await LogicAuthorization(context, db, emailQueue);
+    await LogicAuthorization(context, db);
 });
 
 app.MapGet("/register", async (HttpContext context) =>
@@ -133,7 +123,7 @@ app.MapGet("/register", async (HttpContext context) =>
     await LoadPage(context, registerPagePath, "", "");
 });
 
-app.MapPost("/register", async (HttpContext context, ApplicationContext db, EmailVerificationQueue emailQueue) =>
+app.MapPost("/register", async (HttpContext context,ApplicationContext db, EmailVerificationQueue emailQueue) =>
 {
     return await CreateUser(context, db, emailQueue);
 });
@@ -175,7 +165,8 @@ app.MapGet("/verify-email", async (HttpContext context, ApplicationContext db) =
 
 app.MapGet("/forgot-password", async (HttpContext context) =>
 {
-    await LoadPage(context, loginPagePath, "", "Чтобы восстановить пароль обратитесь к админу");
+    await LoadPage(context, loginPagePath, "",
+        "Чтобы восстановить пароль обратитесь к админу");
 });
 
 app.MapPost("/logout", (HttpContext context) =>
@@ -204,10 +195,7 @@ app.MapGet("/api/users", async (ApplicationContext db) =>
 
 app.Run();
 
-async Task<IResult> CreateUser(
-    HttpContext context,
-    ApplicationContext db,
-    EmailVerificationQueue emailQueue)
+async Task<IResult> CreateUser(HttpContext context, ApplicationContext db, EmailVerificationQueue emailQueue)
 {
     var form = await context.Request.ReadFormAsync();
     var action = form["action"].ToString();
@@ -223,7 +211,9 @@ async Task<IResult> CreateUser(
         string.IsNullOrEmpty(uEmail) ||
         string.IsNullOrEmpty(password))
     {
-        await LoadPage(context, registerPagePath, "Все поля должны быть заполнены", "");
+        await LoadPage(context, registerPagePath,
+            "Все поля должны быть заполнены", "");
+
         return Results.Empty;
     }
 
@@ -255,21 +245,13 @@ async Task<IResult> CreateUser(
         return Results.Empty;
     }
 
-    string verifyUrl =
-        $"{context.Request.Scheme}://{context.Request.Host}/verify-email?token={Uri.EscapeDataString(token)}";
-
+    string verifyUrl = $"{context.Request.Scheme}://{context.Request.Host}/verify-email?token={Uri.EscapeDataString(token)}";
     emailQueue.Enqueue(new VerificationEmailJob(uEmail, uName, verifyUrl));
-
     await LoadPage(context, loginPagePath, "", "Регистрация прошла успешно");
-
     return Results.Empty;
 }
 
-async Task LoadPage(
-    HttpContext context,
-    string path,
-    string errorText,
-    string infoText)
+async Task LoadPage(HttpContext context, string path, string errorText, string infoText)
 {
     var response = context.Response;
     response.ContentType = "text/html; charset=utf-8";
@@ -417,11 +399,7 @@ async Task<IResult> LoadUsersFromDataBase(ApplicationContext db)
 
     return Results.Json(users);
 }
-
-async Task LogicAuthorization(
-    HttpContext context,
-    ApplicationContext db,
-    EmailVerificationQueue emailQueue)
+async Task LogicAuthorization(HttpContext context,ApplicationContext db)
 {
     var request = context.Request;
 
@@ -445,7 +423,9 @@ async Task LogicAuthorization(
 
         if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
         {
-            await LoadPage(context, loginPagePath, "Введите e-mail и пароль", "");
+            await LoadPage(context, loginPagePath,
+                "Введите e-mail и пароль", "");
+
             return;
         }
 
@@ -456,7 +436,9 @@ async Task LogicAuthorization(
 
         if (user == null)
         {
-            await LoadPage(context, loginPagePath, "Неверный e-mail или пароль", "");
+            await LoadPage(context, loginPagePath,
+                "Неверный e-mail или пароль", "");
+
             return;
         }
 
@@ -480,32 +462,31 @@ async Task LogicAuthorization(
                 : null
         };
 
-        context.Response.Cookies.Append("uid", user.id.ToString(), cookieOptions);
+        context.Response.Cookies.Append(
+            "uid",
+            user.id.ToString(),
+            cookieOptions);
+
         context.Response.Redirect("/users");
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Ошибка при входе");
+
         await LoadPage(context, loginPagePath,
             "Ошибка при входе, повторите попытку", "");
     }
 }
 
-string HashPassword(string password)
-{
-    return Convert.ToHexString(
-        SHA256.HashData(Encoding.UTF8.GetBytes(password)));
-}
+string HashPassword(string password) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
 
-static string? GetNonEmpty(string? value) =>
-    string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+string? GetNonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
 static string NormalizeConnectionString(string connection)
 {
-    if (connection.StartsWith("postgresql://",
-            StringComparison.OrdinalIgnoreCase) ||
-        connection.StartsWith("postgres://",
-            StringComparison.OrdinalIgnoreCase))
+    if (connection.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
+        connection.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase))
     {
         var uri = new Uri(connection);
         var userInfo = uri.UserInfo.Split(':', 2);

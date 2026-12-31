@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace FivethTaskItransition.Service
 {
@@ -14,13 +15,27 @@ namespace FivethTaskItransition.Service
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.HasPostgresEnum<Status>("request_status");
+            var statusConverter = new ValueConverter<Status, string>(
+                v => v.ToString().ToLowerInvariant(),
+                v => Enum.Parse<Status>(v, true));
+
+            var nullableStatusConverter = new ValueConverter<Status?, string?>(
+                v => v == null ? null : v.Value.ToString().ToLowerInvariant(),
+                v => v == null ? null : Enum.Parse<Status>(v, true));
 
             modelBuilder.Entity<User>(entity =>
             {
                 entity.HasKey(u => u.id);
                 entity.HasIndex(u => u.email).IsUnique();
                 entity.HasIndex(u => u.verification_token);
+
+                entity.Property(u => u.status)
+                    .HasConversion(statusConverter)
+                    .HasColumnType("request_status");
+
+                entity.Property(u => u.status_before_block)
+                    .HasConversion(nullableStatusConverter)
+                    .HasColumnType("request_status");
             });
 
             modelBuilder.Entity<User>().HasData(

@@ -15,12 +15,8 @@ var rawConnection =
 
 var connection = NormalizeConnectionString(rawConnection);
 
-var dataSourceBuilder = new NpgsqlDataSourceBuilder(connection);
-dataSourceBuilder.MapEnum<Status>("request_status");
-var dataSource = dataSourceBuilder.Build();
-
 builder.Services.AddDbContext<ApplicationContext>(options =>
-    options.UseNpgsql(dataSource));
+    options.UseNpgsql(connection));
 
 builder.Services.AddSingleton<EmailVerificationQueue>();
 builder.Services.AddHostedService<EmailSenderWorker>();

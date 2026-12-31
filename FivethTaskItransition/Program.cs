@@ -7,7 +7,12 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connection = builder.Configuration.GetConnectionString("DefaultConnection");
+var rawConnection =
+    builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? builder.Configuration["DATABASE_URL"]
+    ?? throw new InvalidOperationException("Не найдена строка подключения к БД");
+
+var connection = NormalizeConnectionString(rawConnection);
 
 var dataSourceBuilder = new NpgsqlDataSourceBuilder(connection);
 dataSourceBuilder.MapEnum<Status>("request_status");
@@ -20,6 +25,25 @@ builder.Services.AddSingleton<EmailVerificationQueue>();
 builder.Services.AddHostedService<EmailSenderWorker>();
 
 var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Unhandled exception on {Path}", context.Request.Path);
+        if (context.Response.HasStarted)
+            throw;
+
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        await context.Response.WriteAsync(ex.ToString());
+    }
+});
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -212,6 +236,11 @@ async Task LoadPage(HttpContext context, string path, string errorText, string i
         html = html.Replace("{{INFO}}", WebUtility.HtmlEncode(infoText ?? ""));
         await response.WriteAsync(html);
     }
+    else
+    {
+        response.StatusCode = StatusCodes.Status500InternalServerError;
+        await response.WriteAsync($"Template not found: {path}");
+    }
 }
 
 async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
@@ -368,8 +397,9 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
         context.Response.Cookies.Append("uid", user.id.ToString(), cookieOptions);
         context.Response.Redirect("/users");
     }
-    catch
+    catch (Exception ex)
     {
+        app.Logger.LogError(ex, "Ошибка при входе");
         await LoadPage(context, loginPagePath, "Ошибка при входе, повторите попытку", "");
     }
 }
@@ -377,4 +407,22 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
 string HashPassword(string password)
 {
     return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
+}
+
+static string NormalizeConnectionString(string connection)
+{
+    if (connection.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
+        connection.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase))
+    {
+        var uri = new Uri(connection);
+        var userInfo = uri.UserInfo.Split(':', 2);
+        var username = Uri.UnescapeDataString(userInfo[0]);
+        var password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "";
+        var database = uri.AbsolutePath.Trim('/');
+        var port = uri.Port > 0 ? uri.Port : 5432;
+
+        return $"Host={uri.Host};Port={port};Database={database};Username={username};Password={password};SSL Mode=Require;Trust Server Certificate=true";
+    }
+
+    return connection;
 }

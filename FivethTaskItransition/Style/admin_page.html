@@ -104,11 +104,16 @@
         }
 
         async function loadUsers() {
-            const res = await fetch('/api/users');
-            if (res.status === 401) {
-                window.location.href = '/';
-                return;
-            }
+            const res = await fetch('/api/users', { cache: 'no-store' })
+                .then(async r => ({
+                    status: r.status,
+                    users: await r.json()
+                }))
+                .then(result => {
+                    console.log('HTTP статус:', result.status);
+                    console.log('Количество пользователей:', result.users.length);
+                    console.table(result.users);
+                });
             const users = await res.json();
             document.getElementById('usersBody').innerHTML = users.map(u => `
                   <tr>

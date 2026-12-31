@@ -15,6 +15,18 @@ var rawConnection =
 
 var connection = NormalizeConnectionString(rawConnection);
 
+// 
+var csb = new NpgsqlConnectionStringBuilder(connection);
+
+Console.WriteLine("========== DATABASE DEBUG ==========");
+Console.WriteLine($"Host: {csb.Host}");
+Console.WriteLine($"Port: {csb.Port}");
+Console.WriteLine($"Database: {csb.Database}");
+Console.WriteLine($"Username: {csb.Username}");
+Console.WriteLine("====================================");
+
+// 
+
 builder.Services.AddDbContext<ApplicationContext>(options =>
     options.UseNpgsql(connection));
 
@@ -23,7 +35,7 @@ builder.Services.AddHostedService<EmailSenderWorker>();
 
 var app = builder.Build();
 
-// Автоматическое применение миграций при запуске
+// 
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();

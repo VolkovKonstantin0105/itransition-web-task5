@@ -20,6 +20,7 @@ var app = builder.Build();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+
 string contentRoot = builder.Environment.ContentRootPath;
 string usersPagePath = Path.Combine(contentRoot, "Style", "admin_page.html");
 string loginPagePath = Path.Combine(contentRoot, "Style", "login_page.html");

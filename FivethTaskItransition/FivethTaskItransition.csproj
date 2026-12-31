@@ -15,5 +15,10 @@
   <ItemGroup>
     <Folder Include="Controllers\" />
   </ItemGroup>
-
+	
+  <ItemGroup>
+		<Content Include="Style\**\*">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</Content>
+  </ItemGroup>
 </Project>

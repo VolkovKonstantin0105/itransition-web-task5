@@ -8,8 +8,9 @@ using Npgsql;
 var builder = WebApplication.CreateBuilder(args);
 
 var rawConnection =
-    builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? builder.Configuration["DATABASE_URL"]
+    GetNonEmpty(Environment.GetEnvironmentVariable("DATABASE_URL"))
+    ?? GetNonEmpty(builder.Configuration["DATABASE_URL"])
+    ?? GetNonEmpty(builder.Configuration.GetConnectionString("DefaultConnection"))
     ?? throw new InvalidOperationException("Не найдена строка подключения к БД");
 
 var connection = NormalizeConnectionString(rawConnection);
@@ -408,6 +409,9 @@ string HashPassword(string password)
 {
     return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
 }
+
+static string? GetNonEmpty(string? value) =>
+    string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
 static string NormalizeConnectionString(string connection)
 {

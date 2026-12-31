@@ -9,7 +9,8 @@ namespace FivethTaskItransition.Service
     {
         public DbSet<User> Users => Set<User>();
 
-        public ApplicationContext(DbContextOptions<ApplicationContext> options) : base(options)
+        public ApplicationContext(DbContextOptions<ApplicationContext> options)
+            : base(options)
         {
         }
 
@@ -31,11 +32,11 @@ namespace FivethTaskItransition.Service
 
                 entity.Property(u => u.status)
                     .HasConversion(statusConverter)
-                    .HasColumnType("request_status");
+                    .HasColumnType("text");
 
                 entity.Property(u => u.status_before_block)
                     .HasConversion(nullableStatusConverter)
-                    .HasColumnType("request_status");
+                    .HasColumnType("text");
             });
 
             modelBuilder.Entity<User>().HasData(
@@ -44,7 +45,8 @@ namespace FivethTaskItransition.Service
                     id = 1,
                     name = "admin",
                     email = "kv000000@gmail.com",
-                    password_hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("12345678"))),
+                    password_hash = Convert.ToHexString(
+                        SHA256.HashData(Encoding.UTF8.GetBytes("12345678"))),
                     status = Status.Active,
                     created_at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
                     last_active_at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)

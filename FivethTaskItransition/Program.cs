@@ -23,6 +23,13 @@ builder.Services.AddHostedService<EmailSenderWorker>();
 
 var app = builder.Build();
 
+// Автоматическое применение миграций при запуске
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
+    db.Database.Migrate();
+}
+
 app.Use(async (context, next) =>
 {
     try
@@ -32,6 +39,7 @@ app.Use(async (context, next) =>
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Unhandled exception on {Path}", context.Request.Path);
+
         if (context.Response.HasStarted)
             throw;
 
@@ -60,13 +68,15 @@ app.Use(async (context, next) =>
         return;
     }
 
-    if (!context.Request.Cookies.TryGetValue("uid", out var uidRaw) || !int.TryParse(uidRaw, out int uid))
+    if (!context.Request.Cookies.TryGetValue("uid", out var uidRaw) ||
+        !int.TryParse(uidRaw, out int uid))
     {
         if (path.StartsWith("/api/"))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
+
         context.Response.Redirect("/");
         return;
     }
@@ -77,11 +87,13 @@ app.Use(async (context, next) =>
     if (user == null || user.status == Status.Blocked)
     {
         context.Response.Cookies.Delete("uid");
+
         if (path.StartsWith("/api/"))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
+
         context.Response.Redirect("/");
         return;
     }
@@ -90,6 +102,7 @@ app.Use(async (context, next) =>
     await db.SaveChangesAsync();
 
     context.Items["CurrentUser"] = user;
+
     await next();
 });
 
@@ -116,6 +129,7 @@ app.MapPost("/register", async (HttpContext context, ApplicationContext db, Emai
 app.MapGet("/verify-email", async (HttpContext context, ApplicationContext db) =>
 {
     string token = context.Request.Query["token"].ToString();
+
     if (string.IsNullOrWhiteSpace(token))
     {
         await LoadPage(context, loginPagePath, "Некорректная ссылка", "");
@@ -123,6 +137,7 @@ app.MapGet("/verify-email", async (HttpContext context, ApplicationContext db) =
     }
 
     var user = await db.Users.FirstOrDefaultAsync(u => u.verification_token == token);
+
     if (user == null)
     {
         await LoadPage(context, loginPagePath, "Ссылка подтверждения недействительна", "");
@@ -133,11 +148,14 @@ app.MapGet("/verify-email", async (HttpContext context, ApplicationContext db) =
     {
         user.status = Status.Active;
     }
-    else if (user.status == Status.Blocked && user.status_before_block == Status.Unverified)
+    else if (user.status == Status.Blocked &&
+             user.status_before_block == Status.Unverified)
     {
         user.status_before_block = Status.Active;
     }
+
     user.verification_token = null;
+
     await db.SaveChangesAsync();
 
     await LoadPage(context, loginPagePath, "", "E-mail подтвержден");
@@ -158,6 +176,7 @@ app.MapGet("/users", async (HttpContext context) =>
 {
     string statusMessage = context.Request.Query["msg"].ToString();
     string errorMessage = context.Request.Query["err"].ToString();
+
     await LoadPage(context, usersPagePath, errorMessage, statusMessage);
 });
 
@@ -173,7 +192,10 @@ app.MapGet("/api/users", async (ApplicationContext db) =>
 
 app.Run();
 
-async Task<IResult> CreateUser(HttpContext context, ApplicationContext db, EmailVerificationQueue emailQueue)
+async Task<IResult> CreateUser(
+    HttpContext context,
+    ApplicationContext db,
+    EmailVerificationQueue emailQueue)
 {
     var form = await context.Request.ReadFormAsync();
     var action = form["action"].ToString();
@@ -185,7 +207,9 @@ async Task<IResult> CreateUser(HttpContext context, ApplicationContext db, Email
     var uEmail = form["input_email"].ToString().Trim().ToLowerInvariant();
     var password = form["input_password"].ToString();
 
-    if (string.IsNullOrEmpty(uName) || string.IsNullOrEmpty(uEmail) || string.IsNullOrEmpty(password))
+    if (string.IsNullOrEmpty(uName) ||
+        string.IsNullOrEmpty(uEmail) ||
+        string.IsNullOrEmpty(password))
     {
         await LoadPage(context, registerPagePath, "Все поля должны быть заполнены", "");
         return Results.Empty;
@@ -209,28 +233,41 @@ async Task<IResult> CreateUser(HttpContext context, ApplicationContext db, Email
         db.Users.Add(user);
         await db.SaveChangesAsync();
     }
-    catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
+    catch (DbUpdateException ex) when (
+        ex.InnerException is PostgresException pg &&
+        pg.SqlState == "23505")
     {
-        await LoadPage(context, registerPagePath, "Пользователь с таким e-mail уже существует", "");
+        await LoadPage(context, registerPagePath,
+            "Пользователь с таким e-mail уже существует", "");
+
         return Results.Empty;
     }
 
-    string verifyUrl = $"{context.Request.Scheme}://{context.Request.Host}/verify-email?token={Uri.EscapeDataString(token)}";
+    string verifyUrl =
+        $"{context.Request.Scheme}://{context.Request.Host}/verify-email?token={Uri.EscapeDataString(token)}";
+
     emailQueue.Enqueue(new VerificationEmailJob(uEmail, uName, verifyUrl));
 
     await LoadPage(context, loginPagePath, "", "Регистрация прошла успешно");
+
     return Results.Empty;
 }
 
-async Task LoadPage(HttpContext context, string path, string errorText, string infoText)
+async Task LoadPage(
+    HttpContext context,
+    string path,
+    string errorText,
+    string infoText)
 {
     var response = context.Response;
     response.ContentType = "text/html; charset=utf-8";
+
     if (File.Exists(path))
     {
         string html = await File.ReadAllTextAsync(path);
         html = html.Replace("{{ERROR}}", WebUtility.HtmlEncode(errorText ?? ""));
         html = html.Replace("{{INFO}}", WebUtility.HtmlEncode(infoText ?? ""));
+
         await response.WriteAsync(html);
     }
     else
@@ -244,6 +281,7 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
 {
     var form = await context.Request.ReadFormAsync();
     var action = form["action"].ToString();
+
     var ids = form["ids"]
         .Select(s => int.TryParse(s, out var id) ? id : 0)
         .Where(id => id > 0)
@@ -254,9 +292,15 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
 
     if (action == "delete_unverified")
     {
-        var unverified = await db.Users.Where(u => u.status == Status.Unverified).ToListAsync();
+        var unverified = await db.Users
+            .Where(u => u.status == Status.Unverified)
+            .ToListAsync();
+
         int count = unverified.Count;
-        bool selfDeleted = currentUser != null && unverified.Any(u => u.id == currentUser.id);
+
+        bool selfDeleted = currentUser != null &&
+                           unverified.Any(u => u.id == currentUser.id);
+
         db.Users.RemoveRange(unverified);
         await db.SaveChangesAsync();
 
@@ -265,19 +309,26 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
             context.Response.Cookies.Delete("uid");
             return Results.Redirect("/");
         }
-        return Results.Redirect($"/users?msg={Uri.EscapeDataString($"Удалено неподтвержденных пользователей: {count}")}");
+
+        return Results.Redirect(
+            $"/users?msg={Uri.EscapeDataString($"Удалено неподтвержденных пользователей: {count}")}");
     }
 
     if (ids.Count == 0)
     {
-        return Results.Redirect($"/users?err={Uri.EscapeDataString("Не выбрано ни одного пользователя.")}");
+        return Results.Redirect(
+            $"/users?err={Uri.EscapeDataString("Не выбрано ни одного пользователя.")}");
     }
 
-    var users = await db.Users.Where(u => ids.Contains(u.id)).ToListAsync();
+    var users = await db.Users
+        .Where(u => ids.Contains(u.id))
+        .ToListAsync();
 
     if (action == "delete")
     {
-        bool selfDeleted = currentUser != null && users.Any(u => u.id == currentUser.id);
+        bool selfDeleted = currentUser != null &&
+                           users.Any(u => u.id == currentUser.id);
+
         db.Users.RemoveRange(users);
         await db.SaveChangesAsync();
 
@@ -286,12 +337,16 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
             context.Response.Cookies.Delete("uid");
             return Results.Redirect("/");
         }
-        return Results.Redirect($"/users?msg={Uri.EscapeDataString($"Удалено пользователей: {users.Count}")}");
+
+        return Results.Redirect(
+            $"/users?msg={Uri.EscapeDataString($"Удалено пользователей: {users.Count}")}");
     }
 
     if (action == "block")
     {
-        bool selfBlocked = currentUser != null && users.Any(u => u.id == currentUser.id);
+        bool selfBlocked = currentUser != null &&
+                           users.Any(u => u.id == currentUser.id);
+
         foreach (var user in users)
         {
             if (user.status != Status.Blocked)
@@ -300,6 +355,7 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
                 user.status = Status.Blocked;
             }
         }
+
         await db.SaveChangesAsync();
 
         if (selfBlocked)
@@ -307,7 +363,9 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
             context.Response.Cookies.Delete("uid");
             return Results.Redirect("/");
         }
-        return Results.Redirect($"/users?msg={Uri.EscapeDataString($"Заблокировано пользователей: {users.Count}")}");
+
+        return Results.Redirect(
+            $"/users?msg={Uri.EscapeDataString($"Заблокировано пользователей: {users.Count}")}");
     }
 
     if (action == "unblock")
@@ -320,8 +378,11 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
                 user.status_before_block = null;
             }
         }
+
         await db.SaveChangesAsync();
-        return Results.Redirect($"/users?msg={Uri.EscapeDataString($"Разблокировано пользователей: {users.Count}")}");
+
+        return Results.Redirect(
+            $"/users?msg={Uri.EscapeDataString($"Разблокировано пользователей: {users.Count}")}");
     }
 
     return Results.Redirect("/users");
@@ -330,7 +391,8 @@ async Task<IResult> LogicAdminPage(HttpContext context, ApplicationContext db)
 async Task<IResult> LoadUsersFromDataBase(ApplicationContext db)
 {
     var users = await db.Users
-        .OrderByDescending(u => u.last_active_at).Select(u => new
+        .OrderByDescending(u => u.last_active_at)
+        .Select(u => new
         {
             id = u.id,
             name = u.name,
@@ -338,13 +400,19 @@ async Task<IResult> LoadUsersFromDataBase(ApplicationContext db)
             createdAt = u.created_at,
             lastActive = u.last_active_at,
             status = u.status.ToString().ToLowerInvariant()
-        }).ToListAsync();
+        })
+        .ToListAsync();
+
     return Results.Json(users);
 }
 
-async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailVerificationQueue emailQueue)
+async Task LogicAuthorization(
+    HttpContext context,
+    ApplicationContext db,
+    EmailVerificationQueue emailQueue)
 {
     var request = context.Request;
+
     try
     {
         var form = await request.ReadFormAsync();
@@ -358,7 +426,10 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
 
         string email = form["input_email"].ToString().Trim().ToLowerInvariant();
         string password = form["input_password"].ToString();
-        bool rememberMe = (form["remember_me"].ToString() == "on") || (form["remember_me"].ToString() == "true");
+
+        bool rememberMe =
+            form["remember_me"].ToString() == "on" ||
+            form["remember_me"].ToString() == "true";
 
         if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
         {
@@ -367,7 +438,9 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
         }
 
         string passwordHash = HashPassword(password);
-        var user = await db.Users.FirstOrDefaultAsync(u => u.email == email && u.password_hash == passwordHash);
+
+        var user = await db.Users.FirstOrDefaultAsync(
+            u => u.email == email && u.password_hash == passwordHash);
 
         if (user == null)
         {
@@ -377,7 +450,9 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
 
         if (user.status == Status.Blocked)
         {
-            await LoadPage(context, loginPagePath, "Ваш аккаунт заблокирован, войти не можете", "");
+            await LoadPage(context, loginPagePath,
+                "Ваш аккаунт заблокирован, войти не можете", "");
+
             return;
         }
 
@@ -388,7 +463,9 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
-            Expires = rememberMe ? DateTimeOffset.UtcNow.AddDays(30) : null
+            Expires = rememberMe
+                ? DateTimeOffset.UtcNow.AddDays(30)
+                : null
         };
 
         context.Response.Cookies.Append("uid", user.id.ToString(), cookieOptions);
@@ -397,13 +474,15 @@ async Task LogicAuthorization(HttpContext context, ApplicationContext db, EmailV
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Ошибка при входе");
-        await LoadPage(context, loginPagePath, "Ошибка при входе, повторите попытку", "");
+        await LoadPage(context, loginPagePath,
+            "Ошибка при входе, повторите попытку", "");
     }
 }
 
 string HashPassword(string password)
 {
-    return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
+    return Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(password)));
 }
 
 static string? GetNonEmpty(string? value) =>
@@ -411,13 +490,19 @@ static string? GetNonEmpty(string? value) =>
 
 static string NormalizeConnectionString(string connection)
 {
-    if (connection.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
-        connection.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase))
+    if (connection.StartsWith("postgresql://",
+            StringComparison.OrdinalIgnoreCase) ||
+        connection.StartsWith("postgres://",
+            StringComparison.OrdinalIgnoreCase))
     {
         var uri = new Uri(connection);
         var userInfo = uri.UserInfo.Split(':', 2);
+
         var username = Uri.UnescapeDataString(userInfo[0]);
-        var password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "";
+        var password = userInfo.Length > 1
+            ? Uri.UnescapeDataString(userInfo[1])
+            : "";
+
         var database = uri.AbsolutePath.Trim('/');
         var port = uri.Port > 0 ? uri.Port : 5432;
 

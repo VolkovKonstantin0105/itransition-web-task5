@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using FivethTaskItransition.Service;
@@ -9,8 +8,13 @@ using Npgsql;
 var builder = WebApplication.CreateBuilder(args);
 
 var connection = builder.Configuration.GetConnectionString("DefaultConnection");
+
+var dataSourceBuilder = new NpgsqlDataSourceBuilder(connection);
+dataSourceBuilder.MapEnum<Status>("request_status");
+var dataSource = dataSourceBuilder.Build();
+
 builder.Services.AddDbContext<ApplicationContext>(options =>
-    options.UseNpgsql(connection, o => o.MapEnum<Status>("request_status")));
+    options.UseNpgsql(dataSource));
 
 builder.Services.AddSingleton<EmailVerificationQueue>();
 builder.Services.AddHostedService<EmailSenderWorker>();
@@ -19,7 +23,6 @@ var app = builder.Build();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-
 
 string contentRoot = builder.Environment.ContentRootPath;
 string usersPagePath = Path.Combine(contentRoot, "Style", "admin_page.html");

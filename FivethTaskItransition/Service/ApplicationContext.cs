@@ -35,6 +35,8 @@ namespace FivethTaskItransition.Service
                     last_active_at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
                 }
             );
+
+            base.OnModelCreating(modelBuilder);
         }
     }
 }
